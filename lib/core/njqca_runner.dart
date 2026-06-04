@@ -68,13 +68,15 @@ class NjqcaRunner {
     debugPrint('[NjqcaRunner] Launched: $_njqcaExe');
     debugPrint('[NjqcaRunner] User: $username | Type: $inspectionType');
 
-    // Merge stdout + stderr into one line stream
+    // Merge stdout + stderr into one line stream.
+    // allowMalformed: true prevents crashes when incompatible 32-bit exes
+    // emit Windows codepage (non-UTF-8) error bytes into stdout/stderr.
     final stdoutLines = _process!.stdout
-        .transform(utf8.decoder)
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter());
 
     final stderrLines = _process!.stderr
-        .transform(utf8.decoder)
+        .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .map((l) => '[ERR] $l');
 
