@@ -82,19 +82,43 @@ class NjqcaRunner {
     stdoutLines.listen(controller.add, onDone: () {});
     stderrLines.listen(controller.add, onDone: () => controller.close());
 
+    // Buffer for assembling multi-line JSON from NJQCA.exe stdout.
+    // Brace depth is only counted while inside a JSON block so that
+    // non-JSON lines containing { or } (paths, table borders, etc.)
+    // cannot corrupt the counter.
+    final StringBuffer jsonBuffer = StringBuffer();
+    int braceDepth = 0;
+    bool inJson = false;
+
     await for (final line in controller.stream) {
       if (_killed) break;
 
       final trimmed = line.trim();
       debugPrint('[NJQCA.exe] $trimmed');
 
-      // Parse JSON event lines — ignore legacy cout text output
-      if (trimmed.startsWith('{')) {
-        try {
-          final json = jsonDecode(trimmed) as Map<String, dynamic>;
-          yield NjEvent.fromJson(json);
-        } catch (e) {
-          debugPrint('[NjqcaRunner] Failed to parse: $trimmed — $e');
+      if (trimmed.startsWith('{') || inJson) {
+        inJson = true;
+        jsonBuffer.writeln(trimmed);
+
+        // Count braces only while collecting a JSON object
+        for (final ch in trimmed.runes) {
+          if (ch == '{'.codeUnitAt(0)) braceDepth++;
+          if (ch == '}'.codeUnitAt(0)) braceDepth--;
+        }
+
+        if (braceDepth == 0) {
+          // Complete JSON object assembled
+          final raw = jsonBuffer.toString().trim();
+          jsonBuffer.clear();
+          inJson = false;
+
+          try {
+            final decoded = jsonDecode(raw) as Map<String, dynamic>;
+            yield NjEvent.fromJson(decoded);
+          } catch (e) {
+            debugPrint('[NjqcaRunner] Failed to parse JSON: $e');
+            debugPrint('[NjqcaRunner] Raw was: $raw');
+          }
         }
       }
     }
